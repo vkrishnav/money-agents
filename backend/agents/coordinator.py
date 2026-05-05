@@ -1,7 +1,26 @@
 import asyncio
+import os
+import sys
+from pathlib import Path
 from typing import Dict, List
 
 from .base import MoneyAgent, MoneyFlowReport, FlowDirection, TopMover
+
+# ---------------------------------------------------------------------------
+# Observability — graceful no-op if agent-observability isn't on the path
+# ---------------------------------------------------------------------------
+_OBS_PATH = os.getenv(
+    "AGENT_OBS_PATH",
+    str(Path(__file__).resolve().parents[3] / "agent-observability"),
+)
+if os.path.isdir(_OBS_PATH) and _OBS_PATH not in sys.path:
+    sys.path.insert(0, _OBS_PATH)
+
+try:
+    from decorators import trace_agent  # type: ignore
+except ImportError:
+    def trace_agent(name):  # type: ignore[misc]
+        return lambda fn: fn
 from .stocks import StocksAgent
 from .crypto import CryptoAgent
 from .real_estate import RealEstateAgent
@@ -50,6 +69,7 @@ class CoordinatorAgent(MoneyAgent):
             for name, r in zip(self.agents.keys(), results)
         }
 
+    @trace_agent("money-coordinator")
     async def analyze(self) -> MoneyFlowReport:
         domain_reports = await self.fetch_data()
         ok = {k: v for k, v in domain_reports.items() if "error" not in v}
@@ -110,6 +130,7 @@ class CoordinatorAgent(MoneyAgent):
         matched = [d for d, kws in DOMAIN_KEYWORDS.items() if any(kw in q for kw in kws)]
         return matched or list(self.agents.keys())
 
+    @trace_agent("money-coordinator")
     async def route_question(self, question: str) -> dict:
         domains = self._route_domains(question)
         results = await asyncio.gather(
